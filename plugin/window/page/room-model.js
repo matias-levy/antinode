@@ -9,10 +9,11 @@ const C0 = 343, TAU = Math.PI * 2, clamp = (x, a, b) => Math.min(b, Math.max(a, 
 /* Metres from the snare, as seen from the drum stool: x to the right, y away from you, z up. */
 const PLACES = {
   snare: [0, 0, .65], tom: [.1, .45, .8], floor: [.62, .05, .6], kick: [.32, .42, .3], timp: [-.3, .95, .8], conga: [-.75, .1, .75], frame: [-.6, .5, 1],
-  hat: [-.42, .22, .95], crash: [-.32, .85, 1.35], ride: [.85, .62, 1.1], splash: [.2, .9, 1.3], china: [1.05, .15, 1.35]
+  hat: [-.42, .22, .95], crash: [-.32, .85, 1.35], ride: [.85, .62, 1.1], splash: [.2, .9, 1.3], china: [1.05, .15, 1.35],
+  body: [.55, .55, .85]
 };
 /* How strongly each drum carries through the room against a snare with the same close-mic level. Measured on three kits in their overheads. Timpani, conga and frame drum are guesses, and the cymbals are as loud in the room as in ten recorded kits. */
-const CARRY = { snare: 1, tom: .58, floor: .4, kick: .17, timp: .6, conga: .6, frame: .6, hat: .409, crash: .257, ride: .359, splash: .297, china: .399 };
+const CARRY = { snare: 1, tom: .58, floor: .4, kick: .17, timp: .6, conga: .6, frame: .6, hat: .409, crash: .257, ride: .359, splash: .297, china: .399, body: .5 };
 /* A close mic hears a drum's ring far better than it hears the stick on it, and a mic in the room does not: how many times as loud the tap, the wires and the crowded top are out there, against the ring. From the same ten kits. */
 const AIR_OF = { snare: .596, tom: 2.51, floor: 2, kick: 5.01 };
 /* How much of each side of a cymbal is also heard on the other. */
@@ -95,7 +96,7 @@ const sideOf = (t, x, drum) => { const to = (v, m) => Math.max(-m, Math.min(m, v
 const CYMS = { hat: [8], crash: [9, 10, 12], ride: [11, 12], splash: [12], china: [12] }, SKINS = { kick: [1], snare: [2] }, TOMS = [3, 4, 5, 6, 7], ELSE = [[12, 10, 11, 9, 7, 6, 5, 4, 3, 2, 1, 8], [7, 6, 5, 4, 3, 2, 1, 12, 10, 11, 9, 8]];
 function outsOf(types) {
   const used = new Set(), out = types.map(() => 0), seek = (i, list) => { const n = list.find(n => !used.has(n) || (n === 8 && types[i] === 'hat')); if (n) { used.add(n); out[i] = n; } };
-  types.forEach((t, i) => seek(i, CYMS[t] || SKINS[t] || TOMS)); types.forEach((t, i) => { if (!out[i]) seek(i, ELSE[+!CYMS[t]]); }); return out;
+  types.forEach((t, i) => seek(i, t === 'body' ? [] : CYMS[t] || SKINS[t] || TOMS)); types.forEach((t, i) => { if (!out[i]) seek(i, ELSE[+(t === 'body' || !CYMS[t])]); }); return out;
 }
 const api = { outsOf, sideOf, PLACES, CARRY, AIR_OF, BLEND, SPILL, MIDDLE, GAIN, room, mics, paths, tail, pieces, faders };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RoomModel = api;

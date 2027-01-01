@@ -23,7 +23,7 @@ int Desk::knobAt(int i) { if (i == 0) return KIT_CHOICE; if (i <= GLOBALS) retur
 int Desk::indexOf(int k) { if (k == KIT_CHOICE) return 0; if (k >= 0 && k < GLOBALS) return k + 1; const int p = padOf(k); if (p < 0) return -1; if (isNode(k)) return GLOBALS + 1 + MOST * (PAD_KNOBS + SPOTS) + p * KEYS + (k - NODE) % PAD_STEP; const int n = (k - PAD) % PAD_STEP; return GLOBALS + 1 + (n < PAD_KNOBS ? p * PAD_KNOBS + n : MOST * PAD_KNOBS + p * SPOTS + n - PLACE); }
 static const int LAST_KIT = (int)presets().size() - 1;
 void Desk::values(const Kit &k, double *v) { v[0] = k.preset(); for (int i = 1; i < KNOBS; i++) v[i] = k.get(knobAt(i)); }
-std::string Desk::shapeOf(const Kit &k) { std::string s; for (const Row &w : k.rows) s += std::to_string(w.ch) + (w.drum ? "d" : "c") + std::to_string(w.type()) + " "; return s; }
+std::string Desk::shapeOf(const Kit &k) { std::string s; for (const Row &w : k.rows) s += std::to_string(w.ch) + (w.kind == PIECE_OBJECT ? "o" : w.drum ? "d" : "c") + std::to_string(w.type()) + " "; return s; }
 
 Desk::Desk() { for (auto &v : wanted) v = 0; for (auto &v : changed) v = 0; for (int i = 0; i < KNOBS; i++) byWindow[i] = bySound[i] = ms() - 100000; for (int i = 0; i < MOST; i++) { glow[i] = 0; glowCh[i] = 0; for (auto &v : moves[i]) v = 0; } written(); }
 void Desk::written() { Known &k = known[++letter % 32]; values(kit, k.knobs); k.shape = shapeOf(kit); k.letter = letter; stale = false; }      /* with the lock held: the kit as it is now goes to the window */
@@ -31,7 +31,7 @@ Desk::~Desk() { deactivate(); }
 
 void Desk::apply(int k, double x) {                                   /* with the lock held */
   if (k == KIT_CHOICE) { const int i = (int)std::lround(clamp(x, 0, 1) * LAST_KIT); if (i == kit.preset()) return; kit.load(i); shifted = true; }
-  else { if (!kit.has(k) || std::fabs(kit.toTurn(k, kit.get(k)) - x) < 1e-6) return; const int w = padOf(k); const bool hat = isPad(k, TIGHT) && !kit.rows[w].drum && kit.rows[w].type() == HAT; const std::string was = hat ? kit.rowName(w) : ""; kit.set(k, kit.toValue(k, x)); if (hat && kit.rowName(w) != was) shifted = true; }      /* a hat is named after how open it is */
+  else { if (!kit.has(k) || std::fabs(kit.toTurn(k, kit.get(k)) - x) < 1e-6) return; const int w = padOf(k); const bool hat = isPad(k, TIGHT) && kit.rows[w].kind == PIECE_CYMBAL && kit.rows[w].type() == HAT; const std::string was = hat ? kit.rowName(w) : ""; kit.set(k, kit.toValue(k, x)); if (hat && kit.rowName(w) != was) shifted = true; }      /* a hat is named after how open it is */
   version++; stale = true;
 }
 void Desk::takeTurns() { if (stepped.exchange(false, std::memory_order_acquire) && kit.S.pads == 2) { kit.S.pads = 1; version++; stale = dirtied = true; } for (int j = 0; j < (int)(sizeof changed / sizeof *changed); j++) { uint32_t bits = changed[j].exchange(0, std::memory_order_acquire); for (int b = 0; bits; b++, bits >>= 1) if (bits & 1) { const int k = knobAt(j * 32 + b); if (isSpot(k)) { const int p = padOf(k), n = (k - PAD) % PAD_STEP - PLACE; moved[p][n] = moves[p][n].load(std::memory_order_acquire); } apply(k, wanted[j * 32 + b].load(std::memory_order_relaxed)); } } }      /* counted before it is read: what is read is then never older than the count says */
@@ -73,7 +73,7 @@ void Desk::work() {
   }
 }
 /* A hit rings for less than 5 seconds for each unit of decay, down to a thousandth of full loudness: measured on every kit, with everything hit at once as hard as it goes. */
-double Desk::tail() { std::lock_guard<std::mutex> g(lock); takeTurns(); double most = 0; for (const Row &w : kit.rows) most = std::max(most, w.drum ? w.d.decay : w.c.decay); return clamp(5 * most, 12, 100); }
+double Desk::tail() { std::lock_guard<std::mutex> g(lock); takeTurns(); double most = 0; for (const Row &w : kit.rows) most = std::max(most, w.kind == PIECE_OBJECT ? w.o.decay : w.drum ? w.d.decay : w.c.decay); return clamp(5 * most, 12, 100); }
 static int timesAt(double r) { int n = 1; while (r / n >= 88200 && n < 8) n *= 2; return n; }
 int Desk::lateAt(double r) { Upsampler u; u.make(timesAt(r)); return u.late(); }
 void Desk::activate(double r) {

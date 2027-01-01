@@ -2,8 +2,8 @@
    browser version does, with less work, so both make the same sound. */
 window.Engine = (() => {
 'use strict';
-const M = window.DrumModel, C = window.CymbalModel, RM = window.RoomModel, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), TAU = Math.PI * 2;
-const TYPES = { drum: M.DRUMS, cymbal: C.CYMBALS }, KINDS = ['drum', 'cymbal'], MOST = 12;
+const M = window.DrumModel, C = window.CymbalModel, O = window.ObjectModel, RM = window.RoomModel, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), TAU = Math.PI * 2;
+const TYPES = { drum: M.DRUMS, cymbal: C.CYMBALS, object: O.OBJECTS }, KINDS = ['drum', 'cymbal', 'object'], MOST = 12;
 const copy = v => JSON.parse(JSON.stringify(v)), ones = n => Array(n).fill(1);
 const num = (v, a, b, d) => typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d;
 
@@ -12,14 +12,15 @@ const num = (v, a, b, d) => typeof v === 'number' && isFinite(v) ? clamp(v, a, b
    and `from`, the settings it started with, which Reset and a double click go back to. S holds what the whole kit shares. */
 const stock = (kind, t) => kind === 'drum'
   ? { drum: t, size: M.DRUMS[t].d * 100, depth: M.DRUMS[t].depth * 100, tight: 1, muffle: 0, snares: M.DRUMS[t].snares, glide: 1, levels: ones(M.MODE_KEYS.length), force: .75, decay: 1, release: 6 }
+  : kind === 'object' ? { object: t, size: 180, ratio: 1.5, rotate: 1, metal: .25, muffle: 0, glide: 1, levels: ones(O.KEYS), force: .75, decay: 1, release: 6 }
   : { cymbal: t, size: C.CYMBALS[t].d * 100, thick: 1, bell: 1, open: 0, rivets: 0, tape: 0, bloom: 1, bands: ones(C.OCTAVES), force: .75, decay: 1, release: 20 };
-const FIELDS = { drum: Object.keys(stock('drum', 'tom')), cymbal: Object.keys(stock('cymbal', 'crash')) };
+const FIELDS = { drum: Object.keys(stock('drum', 'tom')), cymbal: Object.keys(stock('cymbal', 'crash')), object: Object.keys(stock('object', 'body')) };
 const HOUSE = () => ({ space: .4, walls: .5, ceiling: .5, close: 1, over: 1, away: 1, overAt: [.6, .35], roomAt: [1.1, 3] });
 /* The room a kit comes in: the usual one, except where the kit says otherwise. Volume and spill belong to the player, so the built-in kits leave them alone. */
 const home = () => ({ ...HOUSE(), room: .18, ...copy(Q.own ? Q.own.room : BEATS[Q.kit]?.room || {}) });
 const S = { ...HOUSE(), room: .18, ring: 0, volume: .8, apart: false };      // apart: every piece on an output of its own. Like the volume it belongs to the song, not to the kit
 const outs = () => RM.outsOf(Q.rows.map(w => typeOf(w)));
-const build = (kind, sound) => kind === 'drum' ? M.buildDrum(sound) : C.buildCymbal(sound);
+const build = (kind, sound) => kind === 'drum' ? M.buildDrum(sound) : kind === 'object' ? O.buildObject(sound) : C.buildCymbal(sound);
 const typeOf = w => w.sound[w.kind];
 /* The usual drum map, where note 36 is the bass drum. The first free note in a type's list is used, then anything free from 60 up. */
 const MAP = { kick: [36, 35], snare: [38, 40, 37], tom: [48, 50, 47, 45], floor: [43, 41], conga: [63, 64, 62], frame: [60, 61], timp: [45, 47, 41, 43], crash: [49, 57], ride: [51, 59, 53], splash: [55], china: [52], hat: [42, 44, 46] };
@@ -29,7 +30,7 @@ function freeNote(w, rows) {
 }
 let uid = 1;
 function newRow(kind, t, extra = {}) {
-  const w = { id: uid++, kind, sound: { ...stock(kind, t), ...copy(extra.sound || {}) }, spot: { ...(extra.spot || { r: TYPES[kind][t].hit, a: .7 }) }, level: extra.level ?? (kind === 'drum' ? .9 : .55), mute: !!extra.mute, note: extra.note, seat: extra.seat };      // seat: which pad of the window it sits on, once it has been given one
+  const w = { id: uid++, kind, sound: { ...stock(kind, t), ...copy(extra.sound || {}) }, spot: { ...(extra.spot || { r: TYPES[kind][t].hit, a: .7 }) }, level: extra.level ?? (kind === 'drum' ? .9 : kind === 'object' ? .7 : .55), mute: !!extra.mute, note: extra.note, seat: extra.seat };      // seat: which pad of the window it sits on, once it has been given one
   w.from = extra.from ? copy(extra.from) : { sound: copy(w.sound), level: w.level }; w.model = build(kind, w.sound); return w;
 }
 const Q = { kit: 'rock', own: null, edited: false, sel: 0, rows: [] };      // own: the player's saved kit on the pads, as { id, name, room, spill }, or null for one of the built-in ones
@@ -113,11 +114,11 @@ const seated = new Map();
 function placeKit() {
   const many = {}, same = new Map(), now = [house.w, house.h, house.bounce, ...spots.flat()].join();
   for (const w of Q.rows) {
-    const ch = channel(w), t = typeOf(w), drum = w.kind === 'drum', [x, y, z] = RM.PLACES[t], twin = drum ? tuning(w.sound) : t === 'hat' ? t : ch;
-    if (!same.has(twin)) { const k = many[t] = (many[t] ?? -1) + 1; const side = x + k * (drum ? .4 : .9) * (x > .5 && !drum ? -1 : 1); same.set(twin, [k ? clamp(side, house.x0 + .15, house.x1 - .15) : x, y, z]); }
+    const ch = channel(w), t = typeOf(w), drum = w.kind === 'drum', skin = w.kind !== 'cymbal', [x, y, z] = RM.PLACES[t], twin = drum ? tuning(w.sound) : t === 'hat' ? t : ch;
+    if (!same.has(twin)) { const k = many[t] = (many[t] ?? -1) + 1; const side = x + k * (drum ? .4 : .9) * (x > .5 && w.kind === 'cymbal' ? -1 : 1); same.set(twin, [k ? clamp(side, house.x0 + .15, house.x1 - .15) : x, y, z]); }
     w.at = same.get(twin); const key = now + w.at; if (seated.get(ch) === key) continue; seated.set(ch, key);
-    const turn = (1 + RM.sideOf(t, w.at[0], drum)) * Math.PI / 4;
-    send({ type: 'place', ch, paths: RM.paths(house, spots, w.at, drum), left: Math.SQRT2 * Math.cos(turn), right: Math.SQRT2 * Math.sin(turn), near: drum ? 1 : RM.SPILL[t], carry: RM.CARRY[t], air: RM.AIR_OF[t] ?? 1, blend: RM.BLEND[t] ?? 0 });
+    const turn = (1 + RM.sideOf(t, w.at[0], skin)) * Math.PI / 4;
+    send({ type: 'place', ch, paths: RM.paths(house, spots, w.at, skin), left: Math.SQRT2 * Math.cos(turn), right: Math.SQRT2 * Math.sin(turn), near: skin ? 1 : RM.SPILL[t], carry: RM.CARRY[t], air: RM.AIR_OF[t] ?? 1, blend: RM.BLEND[t] ?? 0 });
   }
 }
 /* Drums setting each other ringing. Each different drum in the kit has a hum of its own; rows that play the very same drum share one, and a muted row stays silent.
@@ -142,10 +143,10 @@ const wake = () => { if (ctx && ctx.state !== 'running') ctx.resume().catch(() =
 /* Send one hit of any row to the sine bank, now or at a time on the audio clock. Returns what the pictures need. */
 function sound(w, id, r, a, force, o = {}) {
   const s = w.sound, at = o.at || 0, gate = o.gate || 0, ch = channel(w);
-  if (w.kind === 'drum') {
-    if (!seated.has(ch)) placeKit(); const hit = M.strike(w.model, { r, angle: a, force });
+  if (w.kind === 'drum' || w.kind === 'object') {
+    if (!seated.has(ch)) placeKit(); const hit = w.kind === 'object' ? O.strike(w.model, { r, angle: a, force }) : M.strike(w.model, { r, angle: a, force });
     const root = Math.sqrt(s.decay); for (const q of hit.parts) q.alpha /= q.kind <= 1 ? s.decay : root;
-    send({ ...(S.ring > 0 && stirOthers(w, hit.parts)), type: 'hit', ch, drum: ch, id, at, gate, parts: M.pack(hit.parts, w.level), release: s.release, glide: hit.glide, hold: hit.hold, main: w.model.main.f });
+    send({ ...(w.kind === 'drum' && S.ring > 0 && stirOthers(w, hit.parts)), type: 'hit', ch, drum: ch, id, at, gate, parts: (w.kind === 'object' ? O : M).pack(hit.parts, w.level), release: s.release, glide: hit.glide, hold: hit.hold, main: w.model.main.f });
     return { id, w, force, hit };
   }
   if (w.sent !== w.model) sendCymbal(w);
@@ -185,7 +186,7 @@ let warming = 0;
 function warm() {
   clearTimeout(warming); const left = [...Q.rows], next = () => {
     const w = left.shift(); if (!w) return; warming = setTimeout(next, 25); if (!Q.rows.includes(w)) return; const at = { r: w.spot.r, angle: w.spot.a, force: w.sound.force };
-    if (w.kind === 'drum') M.strike(w.model, at); else { C.strike(w.model, { ...at, r: Math.min(at.r, 1) }); if (w.sent !== w.model) sendCymbal(w); }
+    if (w.kind === 'drum') M.strike(w.model, at); else if (w.kind === 'object') O.strike(w.model, at); else { C.strike(w.model, { ...at, r: Math.min(at.r, 1) }); if (w.sent !== w.model) sendCymbal(w); }
   }; warming = setTimeout(next, 300);
 }
 
@@ -196,17 +197,17 @@ function hit(w, r, a, o = {}) {
   const h = sound(w, nextId++, r, a, force); if (!o.hold) setTimeout(() => letGo(h.id), 90); return h;
 }
 /* How strongly a row is sounding now, 0 to 1. */
-const ringing = w => { const l = heard[channel(w)]; return !l ? 0 : w.kind === 'drum' ? clamp((20 * Math.log10(l[0] / (w.level || 1) + 1e-6) + 64) / 58, 0, 1) : clamp((10 * Math.log10(l.reduce((s, v) => s + v * v, 0) + 1e-12) + 62) / 50, 0, 1); };
+const ringing = w => { const l = heard[channel(w)]; return !l ? 0 : w.kind !== 'cymbal' ? clamp((20 * Math.log10(l[0] / (w.level || 1) + 1e-6) + 64) / 58, 0, 1) : clamp((10 * Math.log10(l.reduce((s, v) => s + v * v, 0) + 1e-12) + 62) / 50, 0, 1); };
 
 /* ---------- Changing things ---------- */
 function rebuild(w, resized) {
   w.model = build(w.kind, w.sound);
-  if (w.kind === 'drum') { send({ type: 'tune', drum: channel(w), main: w.model.main.f }); placeKit(); }
+  if (w.kind !== 'cymbal') { send({ type: 'tune', drum: channel(w), main: w.model.main.f }); placeKit(); }
   else if (resized) send({ type: 'tune', ch: channel(w), main: w.model.main });            // glide what is ringing; the new set of sines goes out with the next hit
   else if (w.sent) sendCymbal(w);
 }
-function set(w, key, v) { w.sound[key] = v; rebuild(w, key === 'size' || key === 'thick'); }
-function setPart(w, i, v) { w.sound[w.kind === 'drum' ? 'levels' : 'bands'][i] = v; rebuild(w); }
+function set(w, key, v) { w.sound[key] = v; rebuild(w, key === 'size' || key === 'thick' || key === 'ratio' || key === 'rotate'); }
+function setPart(w, i, v) { w.sound[w.kind === 'cymbal' ? 'bands' : 'levels'][i] = v; rebuild(w); }
 function setKit(key, v) { S[key] = v; if (key === 'volume') setLevels(); else if (key === 'ring') setRing(); else if (key === 'space' || key === 'walls' || key === 'ceiling') setRoom(true); else setMics(); }
 function moveMic(i, x, y) { const side = i & 1 ? 1 : -1; S[i < 2 ? 'overAt' : 'roomAt'] = [clamp(side * (x - RM.MIDDLE), .1, house.w / 2 - .2), clamp(y, house.y0 + .2, house.y1 - .2)]; setRoom(false); }
 function resetRoom() { Object.assign(S, home()); setMics(); setRoom(true); }
@@ -248,6 +249,6 @@ function restore(d) {
 }
 const start = () => { setMics(); setRing(); setInterval(keepUp, 3000); return openSound(); };
 
-const api = { M, C, RM, home, outs, S, Q, TYPES, KINDS, MOST, row, typeOf, hit, letGo, ringing, set, setPart, setKit, moveMic, resetRoom, become, reset, add, remove, hasRoom, loadKit, loadOwn, preset, saved, state, restore, start, wake, channel, onsound: null, get house() { return house; }, get spots() { return spots; } };
+const api = { M, C, O, RM, home, outs, S, Q, TYPES, KINDS, MOST, row, typeOf, hit, letGo, ringing, set, setPart, setKit, moveMic, resetRoom, become, reset, add, remove, hasRoom, loadKit, loadOwn, preset, saved, state, restore, start, wake, channel, onsound: null, get house() { return house; }, get spots() { return spots; } };
 return api;
 })();

@@ -1,6 +1,6 @@
 /* What the window's models say, written down as plain numbers for tests/models.cpp to check the sound's against: the window draws with these, and the sound is made with the others.
    node tests/models.js > models.txt */
-const D = require('path').join(__dirname, '../plugin/window/page') + '/', M = require(D + 'drum-model.js'), C = require(D + 'cymbal-model.js'), R = require(D + 'room-model.js'), { BEATS } = (() => { const vm = require('vm'), fs = require('fs'), box = {}; vm.createContext(box); vm.runInContext(fs.readFileSync(D + 'beats.js', 'utf8') + ';' + fs.readFileSync(D + 'kits.js', 'utf8') + ';this.BEATS=BEATS', box); return box; })();
+const D = require('path').join(__dirname, '../plugin/window/page') + '/', M = require(D + 'drum-model.js'), C = require(D + 'cymbal-model.js'), O = require(D + 'object-model.js'), R = require(D + 'room-model.js'), { BEATS } = (() => { const vm = require('vm'), fs = require('fs'), box = {}; vm.createContext(box); vm.runInContext(fs.readFileSync(D + 'beats.js', 'utf8') + ';' + fs.readFileSync(D + 'kits.js', 'utf8') + ';this.BEATS=BEATS', box); return box; })();
 const out = [], say = (tag, ...l) => out.push(tag + ' ' + l.flat(9).map(v => typeof v === 'boolean' ? +v : v).join(' ')), ones = n => Array(n).fill(1), drums = Object.keys(M.DRUMS), cyms = Object.keys(C.CYMBALS);
 say('zeros', M.ZEROS.length, M.ZEROS.map(z => [z.m, z.n, z.j, z.slope, z.axis, z.split, z.sign]));
 let k = 0; const drumCase = (drum, s, hits) => {
@@ -16,6 +16,12 @@ const cymCase = (cymbal, s, hits) => {
 const H = [[0, 0, .75], [.3, .7, .4], [.8, 2, 1], [1.06, 1, 1.7]];
 for (const d of drums) { drumCase(d, {}, H); drumCase(d, { size: 25, depth: 33, tight: 1.4, muffle: .45, snares: .3, glide: 1.8, levels: [1, .5, 0, 1.4, 1, 1, .2, 1, 1, 1, 2, 1] }, H.slice(1, 3)); }
 for (const c of cyms) { cymCase(c, {}, [[.05, 0, .75], [.6, .7, .3], [.97, 2, 1.8]]); cymCase(c, { size: 38, thick: 1.3, bell: 1.6, open: .4, rivets: .5, tape: .3, bloom: 2, bands: [1, .5, 2, 1, 0, 1, 1.5], decay: 2 }, [[.1, 0, .9], [.9, 2, .2]]); cymCase(c, { bell: 0, open: 1 }, [[.12, 1, 1]]); }
+const objCase = (s, hits) => {
+  const p = { object: 'body', size: 180, ratio: 1.5, rotate: 1, metal: .25, muffle: 0, glide: 1, levels: ones(12), force: .75, decay: 1, release: 6, ...s }, b = O.buildObject(p);
+  say('object', p.size, p.ratio, p.rotate, p.metal, p.muffle, p.glide, p.levels); say('body', b.modes.length, b.ref, b.top, b.main.f, b.modes.map(q => [q.f, q.alpha, q.lev, q.axis, q.i, q.j, q.group]));
+  for (const [r, a, f] of hits) { const seed = 1000 + k++ * 977, h = O.strike(b, { r, angle: a, force: f, seed }); say('bodyhit', r, a, f, seed); say('bodyparts', h.parts.length, h.glide, h.hold, [...O.pack(h.parts, .9)]); }
+};
+objCase({}, [[.42, .7, .75], [0, 0, .4], [.9, 2, 1.6]]); objCase({ size: 92, ratio: 2, rotate: .7, metal: .8, muffle: .4, glide: 1.6, levels: [1, .5, 0, 1.4, 1, 1, .2, 1, 1, 1, 2, 1] }, [[.2, 1, .9], [.7, 2, .3]]); objCase({ metal: 0 }, [[.42, .7, .75]]); objCase({ size: 240, ratio: 1.18, rotate: .86, metal: 1, muffle: 0, glide: .4 }, [[.2, .4, .8], [.96, 2, 1.5]]);
 /* every piece of every kit, once */
 for (const b of Object.values(BEATS)) for (const w of b.rows) w.drum ? drumCase(w.drum, w.sound || {}, [[w.r, .7, .75]]) : cymCase(w.cymbal, w.sound || {}, [[Math.min(1, w.r), .7, .75]]);
 for (const [size, walls, ceiling] of [[.4, .5, .5], [.2, .06, .5], [.78, .52, .9], [1, 1, .1], [0, 0, 0]]) {

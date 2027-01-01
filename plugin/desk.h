@@ -60,7 +60,7 @@ class Desk {
   void hear(const std::string &message); std::string news();          /* news: what there is to tell it, or "" */
   void windowGone(); void windowSize(double &w, double &h);           /* before the window has had a chance to say */
   void *window = nullptr;                                             /* whichever VST3 window has it. There is only ever one */
-  double kit_size(int row) { std::lock_guard<std::mutex> g(lock); const Row &w = kit.rows[row]; return w.drum ? w.d.size : w.c.size; }      /* for the tests */
+  double kit_size(int row) { std::lock_guard<std::mutex> g(lock); const Row &w = kit.rows[row]; return w.kind == PIECE_OBJECT ? w.o.size : w.drum ? w.d.size : w.c.size; }      /* for the tests */
   struct Wish { double w = 0, h = 0; bool resize = false; int typing = -1; }; Wish wish();      /* what the window wants of the frame around it */
  private:
   struct Hand { uint64_t ch; int token; float r, a, force; const Sitting *at; };      /* a hit from the window, or, with no ch, letting go */

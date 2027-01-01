@@ -5,8 +5,8 @@ const swap = (file, text, pairs) => { for (const [a, b] of pairs) { const n = te
 const store = s => s.replace(/\blocalStorage\b/g, 'antinode.store');
 const engine = store(swap('engine.js', read('engine.js'), [
   ['const send = m => { if (!port) return queue.push(m); rouse(); port(m); };', 'const send = () => {};      // the plugin makes the sound'],
-  ['...(S.ring > 0 && stirOthers(w, hit.parts)), ', ''],
-  ['const api = { M, C, RM,', 'const api = { newId: () => uid++, sawId: n => { if (n >= uid) uid = n + 1; }, reseat: () => { seated.clear(); placeKit(); }, M, C, RM,']]));
+  ['...(w.kind === \'drum\' && S.ring > 0 && stirOthers(w, hit.parts)), ', ''],
+  ['const api = { M, C, O, RM,', 'const api = { newId: () => uid++, sawId: n => { if (n >= uid) uid = n + 1; }, reseat: () => { seated.clear(); placeKit(); }, M, C, O, RM,']]));
 const library = store(read('library.js'));
 const win = store(swap('window.js', read('window.js'), [
   ['const save = () => { clearTimeout(saving); saving = setTimeout(keep, 400); }, keepNow = () => { if (saving) keep(); };', 'const save = () => { if (!saving) saving = setTimeout(keep, 12); }; let keepNow = () => { if (saving) keep(); };'],
@@ -19,7 +19,7 @@ const win = store(swap('window.js', read('window.js'), [
   ['window.__window = { E, view, strike, drawKit, visOf };', () => own('after.js') + 'window.__window = { E, view, strike, drawKit, visOf };']].map(([a, b]) => [a, typeof b === 'function' ? b() : b])));
 const font = path.join(here, 'plugin/window/HostGrotesk.woff2'), face = `@font-face{font-family:'Host Grotesk';font-weight:300 800;src:url(data:font/woff2;base64,${fs.readFileSync(font).toString('base64')}) format('woff2')}`;
 let html = read('index.html'); html = html.replace(/<meta name="claude[^>]*>\s*/g, '').replace(/<link rel="preconnect"[^>]*>\s*/g, '').replace(/<link id="font"[^>]*>\s*/, '<style id="font"></style>\n').replace('<link rel="stylesheet" href="window.css">', () => `<style>${face}\n${read('window.css')}\n${own('plugin.css')}</style>`);
-const js = { 'drum-model.js': read('drum-model.js'), 'cymbal-model.js': read('cymbal-model.js'), 'room-model.js': read('room-model.js'), 'beats.js': read('beats.js'), 'kits.js': read('kits.js'), 'engine.js': engine, 'library.js': library, 'dots.js': read('dots.js'), 'window.js': win };
+const js = { 'drum-model.js': read('drum-model.js'), 'cymbal-model.js': read('cymbal-model.js'), 'object-model.js': read('object-model.js'), 'room-model.js': read('room-model.js'), 'beats.js': read('beats.js'), 'kits.js': read('kits.js'), 'engine.js': engine, 'library.js': library, 'dots.js': read('dots.js'), 'window.js': win };
 let first = true; html = html.replace(/<script src="([\w-]+\.js)"><\/script>\s*/g, (_, f) => { if (!(f in js)) throw new Error('not expected: ' + f); const lead = first ? `<script>\n${own('before.js')}</script>\n` : ''; first = false; if (/<\/script/i.test(js[f])) throw new Error(f + ' would end its script early'); return lead + (js[f] ? `<script>\n${js[f]}\n</script>\n` : ''); });
 if (/<script src|https?:\/\/(?!www\.w3\.org)/.test(html.replace(/\/\*[\s\S]*?\*\//g, ''))) throw new Error('the window must not need anything from outside');
 /* A Mac shows the window with the web view it came with, so an old Mac has an old one. These are too new for macOS 11, and one of them in a script stops all of it. */

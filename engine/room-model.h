@@ -17,5 +17,5 @@ bool tailOf(const House &, double rate, std::vector<float> &l, std::vector<float
 struct Faders { double close, over, room, tail, straight; };
 double sideOf(bool drum, int type, double x);                        /* how far left (-1) or right its close mic is turned */
 Faders fadersOf(double close, double over, double room, double wet);
-extern const Spot DRUM_AT[], CYMBAL_AT[]; extern const double DRUM_CARRY[], DRUM_AIR[], CYMBAL_CARRY[], CYMBAL_SPILL[], CYMBAL_BLEND[];
+extern const Spot DRUM_AT[], CYMBAL_AT[], OBJECT_AT; extern const double DRUM_CARRY[], DRUM_AIR[], CYMBAL_CARRY[], CYMBAL_SPILL[], CYMBAL_BLEND[];
 }
