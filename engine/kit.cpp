@@ -44,7 +44,7 @@ Row Kit::make(bool drum, int t) {
 /* The usual drum map: see MAP in engine.js. */
 int Kit::freeNote(const Row &w, const std::vector<Row> &all) const {
   static const std::vector<int> DRUM[] = { { 38, 40, 37 }, { 48, 50, 47, 45 }, { 43, 41 }, { 36, 35 }, { 45, 47, 41, 43 }, { 63, 64, 62 }, { 60, 61 } }, CYM[] = { {}, { 49, 57 }, { 51, 59, 53 }, { 55 }, { 52 } }, HATS[] = { { 42, 44, 46 }, { 44, 46, 42 }, { 46, 44, 42 } };
-  const std::vector<int> &first = w.drum ? DRUM[w.d.type] : w.c.type == HAT ? HATS[w.c.open < .15 ? 0 : w.c.open < .6 ? 1 : 2] : CYM[w.c.type]; const auto used = [&](int n) { for (const Row &v : all) if (&v != &w && v.note == n) return true; return false; };
+  const std::vector<int> &first = w.drum ? DRUM[w.d.type] : w.c.type == HAT ? HATS[w.c.open < .15 ? 0 : w.c.open < .6 ? 1 : 2] : CYM[w.c.type]; const auto used = [&](int n) { for (const Row &v : all) if (&v != &w && v.owns(n)) return true; return false; };
   for (int n : first) if (!used(n)) return n; for (int n = 60; n < 108; n++) if (!used(n)) return n; return 60;
 }
 void Kit::notes(std::vector<Row> &all) const { for (Row &w : all) if (w.note < 0) w.note = freeNote(w, all); }
@@ -57,7 +57,7 @@ int Kit::standIn(int note) const {
     { 22, false, hat, { 42, 44, 46 } }, { 42, false, hat, { 44, 46 } }, { 44, false, hat, { 42, 46 } }, { 26, false, hat, { 46, 44, 42 } }, { 46, false, hat, { 44, 42 } },
     { 51, false, ride, { 59, 53, 42, 44, 46 } }, { 53, false, ride, { 51, 59, 42, 44, 46 } }, { 59, false, ride, { 51, 53, 42, 44, 46 } },
     { 49, false, crash, { 57, 55, 52 } }, { 57, false, crash, { 49, 55, 52 } }, { 55, false, crash, { 57, 49, 52 } }, { 52, false, crash, { 57, 49, 55 } } };
-  for (const Kin &k : KIN) if (k.note == note) for (int n : k.on) if (n) for (size_t i = 0; i < rows.size(); i++) if (rows[i].note == n && rows[i].drum == k.drum && k.types >> rows[i].type() & 1) return (int)i;
+  for (const Kin &k : KIN) if (k.note == note) for (int n : k.on) if (n) for (size_t i = 0; i < rows.size(); i++) if (rows[i].owns(n) && rows[i].drum == k.drum && k.types >> rows[i].type() & 1) return (int)i;
   return -1;
 }
 
@@ -97,6 +97,11 @@ void Kit::reuseBuilt(const Kit &from) {
   }
 }
 bool Kit::sameHeard(int row, const Kit &other) const { return row >= 0 && row < (int)rows.size() && row < (int)other.rows.size() && rows[row].ch == other.rows[row].ch && alike(rows[row], other.rows[row]); }
+static void readRange(const Json &b, Row &w) {
+  w.low = (int)b["low"].in(0, 127, -1); w.high = (int)b["high"].in(0, 127, -1); w.poly = b["poly"].num != 0;
+  if (w.low < 0 || w.high < 0) { w.low = w.high = -1; w.poly = false; return; }
+  if (w.low > w.high) std::swap(w.low, w.high); if (w.note < w.low) w.note = w.low; if (w.note > w.high) w.note = w.high;
+}
 static void readRoom(const Json &j, Settings &S) {
   S.room = j["room"].in(0, .7, S.room); S.space = j["space"].in(0, 1, S.space); S.walls = j["walls"].in(0, 1, S.walls); S.ceiling = j["ceiling"].in(0, 1, S.ceiling); S.close = j["close"].in(0, 3, S.close); S.over = j["over"].in(0, 3, S.over); S.away = j["away"].in(0, 3, S.away);
   S.overAt[0] = j["overAt"][0].in(.1, 8, S.overAt[0]); S.overAt[1] = j["overAt"][1].in(-2, 18, S.overAt[1]); S.roomAt[0] = j["roomAt"][0].in(.1, 8, S.roomAt[0]); S.roomAt[1] = j["roomAt"][1].in(-2, 18, S.roomAt[1]);
@@ -104,14 +109,14 @@ static void readRoom(const Json &j, Settings &S) {
 int Kit::preset() const { const auto &all = presets(); for (size_t i = 0; i < all.size(); i++) if (all[i].id == kit) return (int)i; return 0; }
 bool Kit::load(int i) {
   const auto &all = presets(); if (i < 0 || i >= (int)all.size()) return false; const Preset &p = all[i]; std::vector<Row> list; list.reserve(MOST);
-  for (const Json &b : p.json["rows"].list) { const std::string &t = b["t"].str; const int d = typeNamed(t, true), c = typeNamed(t, false); Row w = make(d >= 0, d >= 0 ? d : c); readSound(b["sound"], w, false); w.r = b["r"].num; w.level = b["level"].num; w.note = (int)b["note"].in(0, 127, -1); w.seat = (int)b["seat"].in(0, MOST - 1, -1); w.d0 = w.d; w.c0 = w.c; w.level0 = w.level; list.push_back(std::move(w)); }
+  for (const Json &b : p.json["rows"].list) { const std::string &t = b["t"].str; const int d = typeNamed(t, true), c = typeNamed(t, false); Row w = make(d >= 0, d >= 0 ? d : c); readSound(b["sound"], w, false); w.r = b["r"].num; w.level = b["level"].num; w.note = (int)b["note"].in(0, 127, -1); readRange(b, w); w.seat = (int)b["seat"].in(0, MOST - 1, -1); w.d0 = w.d; w.c0 = w.c; w.level0 = w.level; list.push_back(std::move(w)); }
   notes(list); std::vector<uint64_t> before; before.reserve(rows.size()); for (const Row &w : rows) before.push_back(w.ch); rows = std::move(list); const Settings was = S; const MacroBook kept = macros; S = Settings(); S.ring = was.ring; S.volume = was.volume; S.apart = was.apart; S.pads = was.pads; macros = kept; uint64_t now[MOST]; const int nnow = (int)rows.size(); for (int k = 0; k < nnow; k++) now[k] = rows[k].ch; mapsFollow(macros, before.data(), (int)before.size(), now, nnow); readRoom(p.json["room"], S); kit = p.id; own = Json(); edited = false; sel = 0; for (size_t k = 0; k < rows.size(); k++) if (rows[k].drum && rows[k].d.type == TOM) { sel = (int)k; break; } return true;
 }
 bool Kit::restore(const Json &j, bool keep) {
   std::vector<Row> list; list.reserve(MOST);
   for (const Json &b : j["rows"].list) {
     if ((int)list.size() == MOST) break; const Json &s = b["sound"]; const bool drum = b["kind"].str == "drum"; const int t = typeNamed(s[drum ? "drum" : "cymbal"].str, drum); if (t < 0) continue; Row w = make(drum, t); readSound(s, w, false); w.d0 = w.d; w.c0 = w.c; if (b["from"]["sound"]) { Row blank = make(drum, t); w.d0 = blank.d; w.c0 = blank.c; readSound(b["from"]["sound"], w, true); }
-    w.r = b["spot"]["r"].in(0, 1.16, .3); w.a = b["spot"]["a"].in(-10, 10, .7); w.level = b["level"].in(0, 1.5, .9); w.level0 = b["from"]["level"].in(0, 1.5, w.level); w.mute = b["mute"].num != 0; w.note = (int)b["note"].in(0, 127, -1); w.seat = (int)b["seat"].in(0, MOST - 1, -1);
+    w.r = b["spot"]["r"].in(0, 1.16, .3); w.a = b["spot"]["a"].in(-10, 10, .7); w.level = b["level"].in(0, 1.5, .9); w.level0 = b["from"]["level"].in(0, 1.5, w.level); w.mute = b["mute"].num != 0; w.note = (int)b["note"].in(0, 127, -1); readRange(b, w); w.seat = (int)b["seat"].in(0, MOST - 1, -1);
     if (const uint64_t ch = (uint64_t)b["ch"].in(0, 1e15, 0)) {      /* the song's own number for this piece, so a velocity mapping still finds it after the song is opened again */
       bool taken = false; for (const Row &v : list) taken |= v.ch == ch; Row *was = nullptr; if (keep) { for (Row &v : rows) if (v.ch == ch) was = &v; if (was && (was->drum != drum || was->type() != t)) taken = true; }
       if (!taken) { w.ch = ch; next = std::max(next, ch + 1); if (keep && was) { w.model = was->model; if (!was->stale && alike(*was, w)) { w.dm = was->dm; w.cm = was->cm; w.stale = false; } w.at = was->at; w.atModel = was->atModel; w.atR = was->atR; w.plate = was->plate; w.plateModel = was->plateModel; w.steps = was->steps; w.stepsFor = was->stepsFor; w.hum = was->hum; w.humLevel = was->humLevel; w.humModel = was->humModel; } }
@@ -124,7 +129,7 @@ bool Kit::restore(const Json &j, bool keep) {
 Json Kit::state() const {
   Json j = Json::thing(), l = Json::array(); const auto two = [](const double *p) { Json a = Json::array(); a.add(p[0]).add(p[1]); return a; };
   j.put("format", "antinode-plugin").put("version", 1).put("space", S.space).put("walls", S.walls).put("ceiling", S.ceiling).put("close", S.close).put("over", S.over).put("away", S.away).put("overAt", two(S.overAt)).put("roomAt", two(S.roomAt)).put("room", S.room).put("ring", S.ring).put("volume", S.volume).put("apart", S.apart).put("pads", S.pads).put("kit", kit).put("own", own).put("edited", edited).put("sel", sel).put("macros", macrosWrite(macros)).put("maps", mapsWrite(macros)).put("lfos", lfosWrite(macros)).put("adsrs", adsrsWrite(macros)); if (view) j.put("view", view);
-  for (const Row &w : rows) { Json o = Json::thing(), spot = Json::thing(), from = Json::thing(); spot.put("r", w.r).put("a", w.a); from.put("sound", writeSound(w, true)).put("level", w.level0); o.put("ch", (double)w.ch).put("kind", w.drum ? "drum" : "cymbal").put("sound", writeSound(w, false)).put("spot", spot).put("level", w.level).put("mute", w.mute).put("note", w.note); if (w.seat >= 0) o.put("seat", w.seat); o.put("from", from); l.add(o); } j.put("rows", l); return j;
+  for (const Row &w : rows) { Json o = Json::thing(), spot = Json::thing(), from = Json::thing(); spot.put("r", w.r).put("a", w.a); from.put("sound", writeSound(w, true)).put("level", w.level0); o.put("ch", (double)w.ch).put("kind", w.drum ? "drum" : "cymbal").put("sound", writeSound(w, false)).put("spot", spot).put("level", w.level).put("mute", w.mute).put("note", w.note); if (w.ranged()) o.put("low", w.low).put("high", w.high).put("poly", w.poly); if (w.seat >= 0) o.put("seat", w.seat); o.put("from", from); l.add(o); } j.put("rows", l); return j;
 }
 
 /* ---------- Knobs ---------- */
@@ -187,7 +192,7 @@ std::shared_ptr<Shot> Kit::shot(const Filters &F) {
   for (size_t i = 0; i < rows.size(); i++) {
     Row &w = rows[i]; Seen q; const Spot home = w.drum ? DRUM_AT[w.d.type] : CYMBAL_AT[w.c.type];
     if (first[i] == (int)i) { const auto key = std::make_pair(w.drum, w.type()); const int k = many.count(key) ? ++many[key] : (many[key] = 0); Spot s = home; if (k) s.x = clamp(home.x + k * (w.drum ? .4 : .9) * (home.x > .5 && !w.drum ? -1 : 1), R.x0 + .15, R.x1 - .15); seat[i] = s; } else seat[i] = seat[first[i]];
-    q.ch = w.ch; q.model = w.model; q.drum = w.drum; q.mute = w.mute; q.type = w.type(); q.note = w.note; q.out = own[i]; q.r = w.r; q.a = w.a; q.level = w.level; q.baseLevel = w.level; q.dm = w.drum ? w.dm : nullptr; q.cm = w.drum ? nullptr : w.cm;
+    q.ch = w.ch; q.model = w.model; q.drum = w.drum; q.mute = w.mute; q.type = w.type(); q.note = w.note; q.low = w.low; q.high = w.high; q.poly = w.poly; q.out = own[i]; q.r = w.r; q.a = w.a; q.level = w.level; q.baseLevel = w.level; q.dm = w.drum ? w.dm : nullptr; q.cm = w.drum ? nullptr : w.cm;
     if (w.drum) { q.force = w.d.force; q.decay = w.d.decay; q.release = w.d.release; } else { q.force = w.c.force; q.decay = w.c.decay; q.release = w.c.release; q.open = w.c.open; }
     pathsFrom(R, mics, seat[i], w.drum, q.paths); const double turn = (1 + sideOf(w.drum, w.type(), seat[i].x)) * PI / 4; q.left = SQRT2 * std::cos(turn); q.right = SQRT2 * std::sin(turn); q.near = w.drum ? 1 : CYMBAL_SPILL[w.c.type]; q.carry = w.drum ? DRUM_CARRY[w.d.type] : CYMBAL_CARRY[w.c.type]; q.air = w.drum ? DRUM_AIR[w.d.type] : 1; q.blend = w.drum ? 0 : CYMBAL_BLEND[w.c.type];
     if (!w.at || w.atR != w.r || (!w.drum && w.atModel != w.model)) { auto s = std::make_shared<Sitting>(); if (w.drum) placeOn(w.r, s->drum); else placeOn(w.r, *w.cm, s->cymbal); w.at = s; w.atR = w.r; w.atModel = w.model; } q.at = w.at;
@@ -204,8 +209,8 @@ std::shared_ptr<Shot> Kit::shot(const Filters &F) {
 /* What an electronic kit needs besides. Its notes are the ones Roland's, EFNOTE's and most others leave the factory with: 40 and 37 are the rim of the snare, struck with the skin and by itself; 50, 47, 58 and 39 the rims of the toms at 48, 45, 43 and 41; 55 and 52 the edges of the crashes at 49 and 57, 54 and 56 their bells; 59 and 53 the edge and the bell of the ride; 22 and 26 the edge of the hi-hat; 44 its foot, and on some 21 a foot that lets go at once and 23 a hi-hat half open.
    A piece that has such a note as its own keeps it, except that a crash comes before a splash or a china: nearly every stroke on a crash is on its edge. In a kit of other drums the smallest is the snare, the biggest the bass drum and the toms are between, so that no drum pad is silent. */
 void Kit::pads(const Filters &F, Shot &o) {
-  const auto seek = [&](std::initializer_list<int> notes, bool drum, std::initializer_list<int> types) { for (int n : notes) for (size_t i = 0; i < rows.size(); i++) if (rows[i].note == n && rows[i].drum == drum) for (int t : types) if (rows[i].type() == t) return (int)i; return -1; };
-  const auto owned = [&](int n) { for (const Row &w : rows) if (w.note == n) return true; return false; }; const auto lead = [&](int n, int row, Way way) { if (row >= 0 && !owned(n)) { o.lead[n].row = (signed char)row; o.lead[n].way = way; } };
+  const auto seek = [&](std::initializer_list<int> notes, bool drum, std::initializer_list<int> types) { for (int n : notes) for (size_t i = 0; i < rows.size(); i++) if (rows[i].owns(n) && rows[i].drum == drum) for (int t : types) if (rows[i].type() == t) return (int)i; return -1; };
+  const auto owned = [&](int n) { for (const Row &w : rows) if (w.owns(n)) return true; return false; }; const auto lead = [&](int n, int row, Way way) { if (row >= 0 && !owned(n)) { o.lead[n].row = (signed char)row; o.lead[n].way = way; } };
   std::vector<int> others; for (size_t i = 0; i < rows.size(); i++) if (rows[i].drum && rows[i].d.type != KICK && rows[i].d.type != SNARE && rows[i].d.type != TOM && rows[i].d.type != FLOOR) others.push_back((int)i); std::stable_sort(others.begin(), others.end(), [&](int a, int b) { return rows[a].d.size < rows[b].d.size; });
   const auto other = [&](int i) { return others.empty() ? -1 : others[std::min(i, (int)others.size() - 1)]; };
   int snare = seek({ 38, 40, 37 }, true, { SNARE }), kick = seek({ 36, 35 }, true, { KICK }), toms[4] = { seek({ 48, 50, 47, 45, 43, 41 }, true, { TOM, FLOOR }), seek({ 45, 47, 43, 41, 48, 50 }, true, { TOM, FLOOR }), seek({ 43, 41, 45, 47, 48, 50 }, true, { TOM, FLOOR }), seek({ 41, 43, 45, 47, 48, 50 }, true, { TOM, FLOOR }) };
@@ -214,7 +219,7 @@ void Kit::pads(const Filters &F, Shot &o) {
   lead(49, one, PLAIN); lead(57, two, PLAIN); lead(55, one, EDGE); lead(52, two, EDGE); lead(54, one, BELL); lead(56, two, BELL); lead(51, ride, PLAIN); lead(59, ride, EDGE); lead(53, ride, BELL);
   for (const auto &q : { std::make_pair(49, 55), std::make_pair(57, 52) }) { const int c = seek({ q.first }, false, { CRASH }), other = seek({ q.second }, false, { SPLASH, CHINA }); if (c >= 0 && other >= 0) { o.lead[q.second].row = (signed char)c; o.lead[q.second].way = EDGE; } }
   /* The pair: the hi-hats on the usual notes, or all of them if none is on one. */
-  const auto usual = [](int n) { return n == 42 || n == 44 || n == 46 || n == 22 || n == 26; }; std::vector<int> hats; bool any = false; for (const Row &w : rows) any |= !w.drum && w.c.type == HAT && usual(w.note); for (size_t i = 0; i < rows.size(); i++) if (!rows[i].drum && rows[i].c.type == HAT && (!any || usual(rows[i].note))) hats.push_back((int)i);
+  const auto usual = [](int n) { return n == 42 || n == 44 || n == 46 || n == 22 || n == 26; }; const auto hatUsual = [&](const Row &w) { if (usual(w.note)) return true; if (!w.ranged()) return false; for (int n : { 42, 44, 46, 22, 26 }) if (w.owns(n)) return true; return false; }; std::vector<int> hats; bool any = false; for (const Row &w : rows) any |= !w.drum && w.c.type == HAT && hatUsual(w); for (size_t i = 0; i < rows.size(); i++) if (!rows[i].drum && rows[i].c.type == HAT && (!any || hatUsual(rows[i]))) hats.push_back((int)i);
   if (hats.empty()) return; std::stable_sort(hats.begin(), hats.end(), [&](int a, int b) { return rows[a].c.open < rows[b].c.open; });
   const Row &shut = rows[hats.front()], &wide = rows[hats.back()]; const double lo = shut.c.open < .15 ? shut.c.open : 0, hi = std::max(.7, wide.c.open); std::string loud;
   for (int s = 0; s < STEPS; s++) {
@@ -226,7 +231,7 @@ void Kit::pads(const Filters &F, Shot &o) {
     Row &w = rows[i]; Row k = w; k.c.force = 0; k.c.open = lo; const std::string key = writeSound(k, false).text() + " " + std::to_string(hi) + loud; if (!w.steps || w.stepsFor != key) { w.steps = nullptr; w.stepsFor = key; for (int j : hats) if (j != i && rows[j].steps && rows[j].stepsFor == key) w.steps = rows[j].steps; }
     if (!w.steps) { auto l = std::make_shared<std::vector<Step>>(STEPS); for (int s = 0; s < STEPS; s++) { Step &q = (*l)[s]; k.c.open = o.pair[s].open; k.c.force = w.c.force; q.cm = buildCymbal(k.c); q.plate = std::make_shared<std::vector<double>>(packPlate(F, *q.cm, o.pair[s].level, w.c.release)); q.model = ++models; } w.steps = l; } o.rows[i].steps = w.steps;
   }
-  for (int n : { 21, 22, 23, 26, 42, 44, 46 }) { int own = -1; bool other = false; for (size_t i = 0; i < rows.size(); i++) if (rows[i].note == n) { if (!rows[i].drum && rows[i].c.type == HAT) own = (int)i; else other = true; } if (other) continue; o.lead[n].row = (signed char)own; o.lead[n].way = n == 21 ? FOOT_SPLASH : n == 23 ? HATS_HALF : n == 44 ? FOOT_DOWN : n == 22 || n == 26 ? HATS_EDGE : HATS; }
-  for (int i : hats) if (!usual(rows[i].note) && rows[i].note != 21 && rows[i].note != 23) { o.lead[rows[i].note].row = (signed char)i; o.lead[rows[i].note].way = HATS; }
+  for (int n : { 21, 22, 23, 26, 42, 44, 46 }) { int own = -1; bool other = false; for (size_t i = 0; i < rows.size(); i++) if (rows[i].owns(n)) { if (!rows[i].drum && rows[i].c.type == HAT) own = (int)i; else other = true; } if (other) continue; o.lead[n].row = (signed char)own; o.lead[n].way = n == 21 ? FOOT_SPLASH : n == 23 ? HATS_HALF : n == 44 ? FOOT_DOWN : n == 22 || n == 26 ? HATS_EDGE : HATS; }
+  for (int i : hats) if (!hatUsual(rows[i]) && rows[i].note != 21 && rows[i].note != 23) { o.lead[rows[i].note].row = (signed char)i; o.lead[rows[i].note].way = HATS; }
 }
 }

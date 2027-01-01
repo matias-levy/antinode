@@ -23,13 +23,16 @@ const build = (kind, sound) => kind === 'drum' ? M.buildDrum(sound) : C.buildCym
 const typeOf = w => w.sound[w.kind];
 /* The usual drum map, where note 36 is the bass drum. The first free note in a type's list is used, then anything free from 60 up. */
 const MAP = { kick: [36, 35], snare: [38, 40, 37], tom: [48, 50, 47, 45], floor: [43, 41], conga: [63, 64, 62], frame: [60, 61], timp: [45, 47, 41, 43], crash: [49, 57], ride: [51, 59, 53], splash: [55], china: [52], hat: [42, 44, 46] };
+const ranged = w => w.low >= 0 && w.high >= w.low;
+const owns = (w, n) => ranged(w) ? n >= w.low && n <= w.high : n === w.note;
 function freeNote(w, rows) {
-  const used = new Set(rows.filter(v => v !== w).map(v => v.note)), first = typeOf(w) !== 'hat' ? MAP[typeOf(w)] || [] : w.sound.open < .15 ? [42, 44, 46] : w.sound.open < .6 ? [44, 46, 42] : [46, 44, 42];
+  const used = new Set(); for (const v of rows) if (v !== w) { if (ranged(v)) { for (let n = v.low; n <= v.high; n++) used.add(n); } else used.add(v.note); }
+  const first = typeOf(w) !== 'hat' ? MAP[typeOf(w)] || [] : w.sound.open < .15 ? [42, 44, 46] : w.sound.open < .6 ? [44, 46, 42] : [46, 44, 42];
   for (const n of first) if (!used.has(n)) return n; for (let n = 60; n < 108; n++) if (!used.has(n)) return n; return 60;
 }
 let uid = 1;
 function newRow(kind, t, extra = {}) {
-  const w = { id: uid++, kind, sound: { ...stock(kind, t), ...copy(extra.sound || {}) }, spot: { ...(extra.spot || { r: TYPES[kind][t].hit, a: .7 }) }, level: extra.level ?? (kind === 'drum' ? .9 : .55), mute: !!extra.mute, note: extra.note, seat: extra.seat };      // seat: which pad of the window it sits on, once it has been given one
+  const w = { id: uid++, kind, sound: { ...stock(kind, t), ...copy(extra.sound || {}) }, spot: { ...(extra.spot || { r: TYPES[kind][t].hit, a: .7 }) }, level: extra.level ?? (kind === 'drum' ? .9 : .55), mute: !!extra.mute, note: extra.note, low: extra.low, high: extra.high, poly: !!extra.poly, seat: extra.seat };      // seat: which pad of the window it sits on, once it has been given one. low/high: a range of notes, the base being note
   w.from = extra.from ? copy(extra.from) : { sound: copy(w.sound), level: w.level }; w.model = build(kind, w.sound); return w;
 }
 const MACROS = 8, LFOS = 2, ADSRS = 2, emptyMacro = i => ({ name: 'Macro ' + (i + 1), value: 0 });
@@ -232,16 +235,17 @@ function use(rows, sel) { for (const w of Q.rows) drop(channel(w)); Q.rows = row
 function settle(rows) { Q.edited = false; const at = home(), moved = Object.keys(at).some(i => String(at[i]) !== String(S[i])), built = ['space', 'walls', 'ceiling'].some(i => at[i] !== S[i]); Object.assign(S, at); use(rows, -1); if (moved) { setMics(); setRoom(built); } return built; }
 const loadKit = k => { Q.kit = k; Q.own = null; return settle(kitRows(k)); };
 /* The player's own kits, in the form described in library.js. A saved kit is everything it takes to sound the same again, so it brings its spill too. */
-const keepRow = ({ kind, sound, spot, level, mute, note, seat }) => ({ kind, sound, spot, level, mute, note, seat }), roomNow = () => copy(Object.fromEntries(Object.keys(home()).map(k => [k, S[k]])));
+const keepRow = ({ kind, sound, spot, level, mute, note, low, high, poly, seat }) => ({ kind, sound, spot, level, mute, note, ...(low >= 0 && high >= low ? { low, high, poly: !!poly } : {}), seat }), roomNow = () => copy(Object.fromEntries(Object.keys(home()).map(k => [k, S[k]])));
 const preset = name => copy({ format: 'antinode-kit', version: 1, name, spill: S.ring, room: roomNow(), rows: Q.rows.map(keepRow) });
 function loadOwn({ id, name, kit }) { const rows = readRows(kit?.rows); if (!rows.length) return null; Q.own = { id, name, room: readRoom(kit.room, { ...HOUSE(), room: .18 }), spill: S.ring = num(kit.spill, 0, 3, 0) }; setRing(); return settle(rows); }
 /* What is on the pads has just been saved: from now on, Reset goes back to this. */
 function saved(id, name) { Q.own = { id, name, room: roomNow(), spill: S.ring }; Q.edited = false; for (const w of Q.rows) w.from = { sound: copy(w.sound), level: w.level }; }
-const state = () => copy({ ...S, kit: Q.kit, own: Q.own, edited: Q.edited, sel: Q.sel, macros: Q.macros, maps: Q.maps, lfos: Q.lfos, adsrs: adsrsNow(), rows: Q.rows.map(({ kind, sound, spot, level, mute, note, from, seat }) => ({ kind, sound, spot, level, mute, note, from, seat })) });
+const state = () => copy({ ...S, kit: Q.kit, own: Q.own, edited: Q.edited, sel: Q.sel, macros: Q.macros, maps: Q.maps, lfos: Q.lfos, adsrs: adsrsNow(), rows: Q.rows.map(({ kind, sound, spot, level, mute, note, low, high, poly, from, seat }) => ({ kind, sound, spot, level, mute, note, ...(low >= 0 && high >= low ? { low, high, poly: !!poly } : {}), from, seat })) });
 /* Take in a saved kit, keeping only what makes sense. */
 const fits = (kind, t, o) => { const s = stock(kind, t); for (const k of FIELDS[kind]) { const v = o?.[k]; if (k !== kind && typeof v === typeof s[k] && (typeof v !== 'number' || isFinite(v)) && (!Array.isArray(s[k]) || (Array.isArray(v) && v.length === s[k].length && v.every(x => typeof x === 'number' && isFinite(x))))) s[k] = copy(v); } return s; };
 const readRows = list => { const rows = (Array.isArray(list) ? list : []).filter(w => TYPES[w?.kind]?.[w.sound?.[w.kind]]).slice(0, MOST).map(w => { const t = w.sound[w.kind], sound = fits(w.kind, t, w.sound), level = num(w.level, 0, 1.5, .9);
-    return newRow(w.kind, t, { sound, spot: { r: num(w.spot?.r, 0, 1.16, .3), a: num(w.spot?.a, -10, 10, .7) }, level, mute: w.mute, note: num(w.note, 0, 127, undefined), seat: num(w.seat, 0, MOST - 1, undefined), from: { sound: fits(w.kind, t, w.from?.sound || sound), level: num(w.from?.level, 0, 1.5, level) } }); }); for (const w of rows) w.note = w.note ?? freeNote(w, rows); return rows; };
+    const note = num(w.note, 0, 127, undefined); let low = num(w.low, 0, 127, -1), high = num(w.high, 0, 127, -1); if (low < 0 || high < 0) low = high = -1; else if (low > high) [low, high] = [high, low];
+    return newRow(w.kind, t, { sound, spot: { r: num(w.spot?.r, 0, 1.16, .3), a: num(w.spot?.a, -10, 10, .7) }, level, mute: w.mute, note: low >= 0 ? clamp(note ?? low, low, high) : note, low, high, poly: low >= 0 && !!w.poly, seat: num(w.seat, 0, MOST - 1, undefined), from: { sound: fits(w.kind, t, w.from?.sound || sound), level: num(w.from?.level, 0, 1.5, level) } }); }); for (const w of rows) w.note = w.note ?? freeNote(w, rows); return rows; };
 function readRoom(d, or) { const at = { room: num(d?.room, 0, .7, or.room) }; for (const [k, top] of [['space', 1], ['walls', 1], ['ceiling', 1], ['close', 3], ['over', 3], ['away', 3]]) at[k] = num(d?.[k], 0, top, or[k]); for (const k of ['overAt', 'roomAt']) at[k] = [num(d?.[k]?.[0], .1, 8, or[k][0]), num(d?.[k]?.[1], -2, 18, or[k][1])]; return at; }
 function restore(d) {
   if (!d || typeof d !== 'object') return false; const rows = readRows(d.rows); if (!rows.length) return false;
@@ -258,6 +262,6 @@ function restore(d) {
 }
 const start = () => { setMics(); setRing(); setInterval(keepUp, 3000); return openSound(); };
 
-const api = { M, C, RM, home, outs, S, Q, TYPES, KINDS, MOST, MACROS, LFOS, ADSRS, row, typeOf, hit, letGo, ringing, set, setPart, setKit, moveMic, resetRoom, become, reset, add, remove, hasRoom, loadKit, loadOwn, preset, saved, state, restore, start, wake, channel, adsrsNow, hearLevel, onsound: null, get house() { return house; }, get spots() { return spots; } };
+const api = { M, C, RM, home, outs, S, Q, TYPES, KINDS, MOST, MACROS, LFOS, ADSRS, row, typeOf, ranged, owns, hit, letGo, ringing, set, setPart, setKit, moveMic, resetRoom, become, reset, add, remove, hasRoom, loadKit, loadOwn, preset, saved, state, restore, start, wake, channel, adsrsNow, hearLevel, onsound: null, get house() { return house; }, get spots() { return spots; } };
 return api;
 })();

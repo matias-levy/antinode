@@ -47,6 +47,20 @@
     <!-- What the save key turns the row into: a name, and what can be done with it. -->
     <form id="naming" aria-label="Save your kit" hidden><input class="cell" id="kitname" aria-label="Name of your kit" placeholder="name your kit" maxlength="15" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button class="cell key" id="keep">save</button><button type="button" class="cell key" id="rename">rename</button><button type="button" class="cell key" id="scrap">delete</button><button type="button" class="cell key" id="cancel" aria-label="Cancel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8"/></svg></button></form>
   </div>
+  <div id="range" hidden>
+    <form id="rangeForm" aria-label="MIDI notes">
+      <p>MIDI notes</p>
+      <label><input type="radio" name="span" value="one"> one note</label>
+      <label><input type="radio" name="span" value="range"> a range</label>
+      <div id="rangeFields">
+        <label>lowest <select id="rangeLow" aria-label="Lowest note"></select></label>
+        <label>highest <select id="rangeHigh" aria-label="Highest note"></select></label>
+        <label>base <select id="rangeBase" aria-label="Base note"></select></label>
+        <label><input type="checkbox" id="rangePoly"> polyphonic</label>
+      </div>
+      <button class="key" type="submit">done</button>
+    </form>
+  </div>
 </main>
 <button id="grip" role="slider" aria-label="Window size" aria-valuemin="60" aria-valuemax="200"></button>
 </div>

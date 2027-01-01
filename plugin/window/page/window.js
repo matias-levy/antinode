@@ -465,7 +465,7 @@ function keysOn() {
   if (reading); else if (html !== menu) $('kitpick').innerHTML = menu = html; else $('kitpick').value = off ? '' : Q.own ? 'own:' + Q.own.id : Q.kit;
   $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('remove').disabled = Q.rows.length < 2;
   $('kits').firstElementChild.textContent = name + (off ? ' *' : ''); if (naming) nameKeys(); $('remove').setAttribute('aria-label', 'Remove ' + rowName(w));
-  $('note').children[1].textContent = midiName(w.note); const sel = $('note').lastElementChild; if (!sel.options.length) sel.innerHTML = Array.from({ length: 85 }, (_, i) => `<option value="${i + 24}">${midiName(i + 24)}</option>`).join(''); sel.value = w.note;
+  $('note').children[1].textContent = E.ranged(w) ? midiName(w.low) + '–' + midiName(w.high) : midiName(w.note); const sel = $('note').lastElementChild; if (!sel.options.length) sel.innerHTML = Array.from({ length: 85 }, (_, i) => `<option value="${i + 24}">${midiName(i + 24)}</option>`).join(''); sel.value = w.note;
   const more = $('add').lastElementChild; if (more.options.length) more.value = ''; else more.innerHTML = '<option value="" selected hidden></option>' + both(); more.disabled = !E.hasRoom();
 }
 let notice = null;                                              // { text, bad, stay }: something that matters more than the usual tips
@@ -492,7 +492,7 @@ addEventListener('keydown', e => {
   if (e.target === field) return;      // typing a name plays nothing, and Ctrl+Z undoes the typing
   if (e.key === 'Escape' && learnAt >= 0) { e.preventDefault(); stopLearn(); return; }
   const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? step(future, past) : step(past, future); return; }
-  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('select')) return; const pad = e.target.closest?.('.piece'), w = E.row(), n = 'asdfghjkl'.indexOf(k); let h;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('select') || !$('range').hidden) return; const pad = e.target.closest?.('.piece'), w = E.row(), n = 'asdfghjkl'.indexOf(k); let h;
   if (k.length === 1 && n >= 0) { if (e.repeat) return; h = strike(Q.sel, SPOTS[w.kind][n], w.spot.a, { hold: true }); }
   else if (/^[0-9]$/.test(k)) { const i = (+k + 9) % 10, v = Q.rows[i]; if (e.repeat || !v) return; h = strike(i, v.spot.r, v.spot.a, { hold: true }); }
   else if ((pad && (k === 'enter' || k === ' ')) || (k === ' ' && !e.target.closest?.('button,input,[role=slider]'))) { e.preventDefault(); if (e.repeat) return; const i = pad ? +pad.dataset.i : Q.sel, v = Q.rows[i]; h = strike(i, v.spot.r, v.spot.a, { hold: true }); }
@@ -516,7 +516,26 @@ $('pieces').addEventListener('change', e => { const i = names.indexOf(e.target.c
 let typed = false; addEventListener('keydown', () => { typed = true; }, true); addEventListener('pointerdown', () => { typed = false; }, true);
 $('win').addEventListener('change', e => { if (!typed && e.target.matches('select')) document.activeElement?.blur?.(); });
 $('remove').addEventListener('click', () => { remember(); E.remove(E.row()); touched(); letHeld(); draw(); save(); });
-$('note').lastElementChild.addEventListener('change', e => { const n = +e.target.value; remember(); E.row().note = n; touched(); keysOn(); save(); });
+$('note').lastElementChild.addEventListener('change', e => { const n = +e.target.value, w = E.row(); remember(); w.note = n; if (E.ranged(w)) { if (n < w.low) w.low = n; if (n > w.high) w.high = n; } touched(); keysOn(); save(); });
+const NOTE_OPTS = Array.from({ length: 85 }, (_, i) => `<option value="${i + 24}">${midiName(i + 24)}</option>`).join('');
+for (const id of ['rangeLow', 'rangeHigh', 'rangeBase']) $(id).innerHTML = NOTE_OPTS;
+const rangeOn = () => $('rangeForm').span.value === 'range', showRangeFields = () => { $('rangeFields').hidden = !rangeOn(); };
+function openRange() {
+  const w = E.row(), on = E.ranged(w); $('rangeForm').span.value = on ? 'range' : 'one';
+  $('rangeLow').value = on ? w.low : w.note; $('rangeHigh').value = on ? w.high : w.note; $('rangeBase').value = w.note; $('rangePoly').checked = !!w.poly; showRangeFields();
+  $('range').hidden = false; ($('rangeForm').querySelector('input[name=span]:checked') || $('rangeForm')).focus?.();
+}
+function closeRange() { $('range').hidden = true; }
+$('note').addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openRange(); }, true);
+$('rangeForm').addEventListener('change', e => { if (e.target.name === 'span') showRangeFields(); });
+$('range').addEventListener('pointerdown', e => { if (e.target === $('range')) closeRange(); });
+$('rangeForm').addEventListener('submit', e => {
+  e.preventDefault(); const w = E.row(); remember();
+  if (!rangeOn()) { w.low = w.high = -1; w.poly = false; }
+  else { let low = +$('rangeLow').value, high = +$('rangeHigh').value, base = +$('rangeBase').value; if (low > high) [low, high] = [high, low]; w.low = low; w.high = high; w.note = clamp(base, low, high); w.poly = $('rangePoly').checked; }
+  touched(); keysOn(); save(); closeRange();
+});
+addEventListener('keydown', e => { if (!$('range').hidden && e.key === 'Escape') { e.preventDefault(); closeRange(); } });
 $('pieces').addEventListener('click', e => { const i = lamps.indexOf(e.target.closest('.lamp')); if (i < 0) return; const w = Q.rows[i]; remember(); w.mute = !w.mute; touched(); syncPad(i); sync(); save(); });      // muting is the light in the pad's corner
 $('reset').addEventListener('click', () => {
   remember(); if (!$('plan').hidden) { E.resetRoom(); touched(); letHeld(); sync(); plan(); save(); return; }      // on the room tab it resets the room instead
@@ -561,7 +580,7 @@ function dress() { root.dataset.look = view.look; T = INKS[view.look]; $('look')
 /* Pointing at a key, or a mic, makes the display say what it does. */
 const other = () => view.look === 'pale' ? 'black' : 'pale', steps = n => n ? n + (n > 1 ? ' steps' : ' step') : 'no more', count = () => Q.rows.length + (Q.rows.length > 1 ? ' pieces' : ' piece');
 const SAYS = {
-  kits: () => [nameNow(), stateNow() || count()], save: () => ['save', !Q.own || !L.get(Q.own.id) ? 'as your own kit' : Q.edited ? 'your changes' : 'rename, delete'], add: () => ['add', 'a piece'], remove: () => ['remove', rowName(E.row())], note: () => ['midi note', midiName(E.row().note)],
+  kits: () => [nameNow(), stateNow() || count()], save: () => ['save', !Q.own || !L.get(Q.own.id) ? 'as your own kit' : Q.edited ? 'your changes' : 'rename, delete'], add: () => ['add', 'a piece'], remove: () => ['remove', rowName(E.row())], note: () => { const w = E.row(); return ['midi note', E.ranged(w) ? midiName(w.low) + '–' + midiName(w.high) + ', base ' + midiName(w.note) : midiName(w.note)]; },
   mute: i => [Q.rows[i]?.mute ? 'muted' : 'mute', Q.rows[i] ? rowName(Q.rows[i]) : ''], reset: () => ['reset', $('plan').hidden ? rowName(E.row()) : 'the room'], undo: () => ['undo', steps(past.length)], redo: () => ['redo', steps(future.length)],
   look: () => ['switch to', other()], fold: () => view.fold ? ['show', 'the knobs'] : ['hide', 'the knobs'], way: () => ['outputs', S.apart ? 'separate' : 'one mix'], over: () => ['overheads', micGap(0).split(' from')[0] + ' away'], away: () => ['room mics', micGap(2).split(' from')[0] + ' away']
 };

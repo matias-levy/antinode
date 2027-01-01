@@ -26,7 +26,7 @@ struct Pair { double open = 0, level = 0, force = 0; int row = -1; };      /* ho
 enum Way { PLAIN, RIMSHOT, RIM, EDGE, BELL, HATS, HATS_EDGE, HATS_HALF, FOOT_DOWN, FOOT_SPLASH }; struct Lead { signed char row = -1; unsigned char way = PLAIN; };
 struct Humming { std::vector<Answer> list; std::vector<double> box; uint32_t id = 0; };      /* id: no two are ever the same */
 struct Seen {                                                        /* one piece, as the sound sees it */
-  uint64_t ch = 0; uint32_t model = 0; bool drum = true, mute = false; int type = 0, note = 0, key = -1, out = 0; double r = 0, a = 0, force = 0, decay = 1, release = 6, level = 0, baseLevel = 0, open = 0;
+  uint64_t ch = 0; uint32_t model = 0; bool drum = true, mute = false; int type = 0, note = 0, low = -1, high = -1, key = -1, out = 0; bool poly = false; double r = 0, a = 0, force = 0, decay = 1, release = 6, level = 0, baseLevel = 0, open = 0;
   std::shared_ptr<const Drum> dm; std::shared_ptr<const Cymbal> cm; std::shared_ptr<const Sitting> at; std::shared_ptr<const std::vector<double>> plate; std::shared_ptr<const Humming> hum; std::shared_ptr<const std::vector<Step>> steps;
   float paths[PATHS * 4]; double left = 1, right = 1, near = 1, carry = 1, air = 1, blend = 0; uint64_t moves[2] = { 0, 0 };      /* moves: how many of the host's changes of where it is hit are in r and a already. See Player::aim */
   double main() const { return drum ? dm->mainF() : cm->main; }
@@ -50,9 +50,11 @@ inline int padOf(int k) { return isPad(k) ? (k - PAD) / PAD_STEP : isNode(k) ? (
 inline double spotAt(bool drum, int knob, double x) { return knob == PLACE ? (drum ? 1.08 : 1) * x : TAU * x; }
 
 struct Row {
-  uint64_t ch = 0; bool drum = true; DrumSound d, d0; CymbalSound c, c0; double r = 0, a = .7, level = .9, level0 = .9; bool mute = false; int note = -1, seat = -1;      /* d0, c0, level0: what Reset goes back to */
+  uint64_t ch = 0; bool drum = true; DrumSound d, d0; CymbalSound c, c0; double r = 0, a = .7, level = .9, level0 = .9; bool mute = false; int note = -1, low = -1, high = -1, seat = -1; bool poly = false;      /* d0, c0, level0: what Reset goes back to. low/high: a range of notes, or -1 for the one note. note is then the base, with no transposition */
   std::shared_ptr<const Drum> dm; std::shared_ptr<const Cymbal> cm; uint32_t model = 0; bool stale = true; std::shared_ptr<const Sitting> at; uint32_t atModel = 0; double atR = -1; std::shared_ptr<const std::vector<double>> plate; std::shared_ptr<const Humming> hum; double humLevel = -1; uint32_t humModel = 0, plateModel = 0; std::shared_ptr<const std::vector<Step>> steps; std::string stepsFor;
   int type() const { return drum ? d.type : c.type; } const char *typeId() const { return drum ? drumBase(d.type).id : cymbalBase(c.type).id; }
+  bool ranged() const { return low >= 0 && high >= low; }
+  bool owns(int n) const { return ranged() ? n >= low && n <= high : n == note; }
 };
 struct Settings { double space = .4, walls = .5, ceiling = .5, close = 1, over = 1, away = 1, overAt[2] = { .6, .35 }, roomAt[2] = { 1.1, 3 }, room = .18, ring = 0, volume = .8; bool apart = false; int pads = 2; };      /* apart: each piece on an output of its own. pads: 2 waits for an electronic drum kit to make itself known by its pedal, and 1 is once it has. 0 never listens for one, which only the tests use. Like the volume they belong to the song and not to the kit */
 struct Preset { std::string id, name, family; Json json; };

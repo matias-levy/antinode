@@ -226,8 +226,9 @@ double Desk::midiHeard(int ctrl) const { if (ctrl >= 0 && ctrl < 128) return mid
 bool Desk::midiUsed(int ctrl) const { if (learn.load(std::memory_order_relaxed) && ctrl >= 0 && ctrl <= MIDI_BEND) return true; std::lock_guard<std::mutex> g(lock); return macrosNeedMidi(kit.macros, ctrl); }
 int Desk::bodyOf(int note) const {
   const Shot *s = player ? player->shot() : nullptr; if (!s || note < 0 || note > 127) return -1;
-  for (int i = 0; i < (int)s->rows.size(); i++) if (s->rows[i].note == note) return i;
-  if (s->pads == 1 && s->lead[note].row >= 0) return s->lead[note].row; if (s->stand[note] >= 0) for (int i = 0; i < (int)s->rows.size(); i++) if (s->rows[i].note == s->rows[s->stand[note]].note) return i; return -1;
+  const auto owns = [](const Seen &w, int m) { return w.low >= 0 && w.high >= w.low ? m >= w.low && m <= w.high : w.note == m; };
+  for (int i = 0; i < (int)s->rows.size(); i++) if (owns(s->rows[i], note)) return i;
+  if (s->pads == 1 && s->lead[note].row >= 0) return s->lead[note].row; if (s->stand[note] >= 0) for (int i = 0; i < (int)s->rows.size(); i++) if (owns(s->rows[i], s->rows[s->stand[note]].note)) return i; return -1;
 }
 void Desk::applyHit(int row, double velocity) {
   if (!player || row < 0) return; const Shot *s = player->shot(); if (!s || row >= (int)s->rows.size()) return;

@@ -1,4 +1,5 @@
 #include "player.h"
+#include <cmath>
 #include <cstring>
 namespace antinode {
 Player::Player() { parts.reserve(MOST_PARTS); amps.resize(MOST_MODES); stirs.resize(MOST * 256); there.drum.by.reserve(zeros().size()); there.cymbal.h.reserve(MOST_MODES); std::memset(L, 0, sizeof L); std::memset(R, 0, sizeof R); }
@@ -20,7 +21,7 @@ const Shot *Player::wear(const Shot *s) {
     if (fresh || std::memcmp(v->paths, w.paths, sizeof w.paths)) { std::memcpy(v->paths, w.paths, sizeof w.paths); for (int i = 0; i < PATHS * 4; i++) bank->box[i] = w.paths[i]; bank->place(v->slot, PATHS, w.left, w.right, w.near, w.carry, w.air, w.blend); }
     if (v->out != w.out) bank->way(v->slot, v->out = w.out);
     const bool same = v->main == w.main(); if (v->model != w.model) {      /* a drum glides to its new note. So does a cymbal of a new size or weight, and takes on its new set of sines at the next hit; any other change it takes on at once */
-      if (w.drum) bank->tune(v->slot, w.main()); else if (v->main != w.main()) bank->tune(v->slot, w.main()); else if (v->plate) sendPlate(*v, w, v->step); v->model = w.model; v->main = w.main();
+      if (w.drum) bank->tune(v->slot, w.main()); else if (v->main != w.main()) bank->tune(v->slot, w.main()); else if (v->plate) sendPlate(*v, w, v->step); v->model = w.model; v->main = w.main(); if (v->tune != 1) bank->tune(v->slot, w.main() * v->tune);
     }
     if (v->step >= 0 && same && look(w, v->step).model != v->plate) sendPlate(*v, w, v->step);      /* the hi-hat is as it was, but what its pedal does is not */
     loud((int)(&w - s->rows.data()), w.level, true);
@@ -42,17 +43,18 @@ void Player::loud(int row, double level, bool jump) {
   bank->loud(v->slot, heard, jump); v->heard = heard;
 }
 void Player::clearOnce() { for (auto &q : once) q.on = false; }
-int Player::hit(int i, double r, double a, double force, const Sitting *at, bool tell, int step, int foot) {
+int Player::hit(int i, double r, double a, double force, const Sitting *at, bool tell, int step, int foot, double tune) {
   if (!now || i < 0 || i >= (int)now->rows.size()) return 0; const Seen &w = now->rows[i]; const Once &o = once[i]; const double decay = o.on ? o.decay : w.decay, release = o.on ? o.release : w.release, level = o.on ? o.level : w.level; if (o.on) { force = o.force; if (o.place) r = o.r; if (o.way) a = o.a; } force = clamp(force * (.96 + .08 * luck()), .02, std::max(1., force)); if (w.mute) return 0; Live *v = find(w.ch); if (!v) return 0; const int id = next++; quiet = 0; if (!at || (w.drum ? at->drum.by.empty() : at->cymbal.h.size() != w.cm->modes.size())) at = w.at.get();      /* a place worked out for the cymbal as it was a moment ago is no use */
+  if (!(tune > 0) || !std::isfinite(tune)) tune = 1; if ((!w.poly || !w.drum) && std::fabs(tune - v->tune) > 1e-12) { bank->tune(v->slot, w.main() * tune); v->tune = tune; }      /* a shared body follows the last note. A polyphonic drum keeps each hit at its own pitch */
   if (w.drum) {
-    const Struck h = strike(*w.dm, { r, a, force, (uint32_t)(luck() * 1e9) }, at->drum, parts, o.on ? o.snares : -1, o.on ? o.muffle : -1, o.on ? o.glide : -1); const double root = std::sqrt(decay); for (Part &q : parts) q.alpha /= q.kind <= 1 ? decay : root;
+    const Struck h = strike(*w.dm, { r, a, force, (uint32_t)(luck() * 1e9) }, at->drum, parts, o.on ? o.snares : -1, o.on ? o.muffle : -1, o.on ? o.glide : -1); if (tune != 1) for (Part &q : parts) q.f *= tune; const double root = std::sqrt(decay); for (Part &q : parts) q.alpha /= q.kind <= 1 ? decay : root;
     int own = v->slot, stirred[MOST], many[MOST], n = 0;
     if (now->ring > 0) {                                             /* what this hit adds to every other drum's hum */
       const double how = std::min(1., level / .9); for (size_t k = 0; k < now->keys.size(); k++) { const Seen &q = now->rows[now->keys[k]]; Live *u = find(q.ch); if (!u) continue; if ((int)k == w.key) { own = u->slot; continue; } if (q.mute || !(q.level > 0)) continue;
         const uint32_t mark = q.hum->id; if (u->hum != mark) { sendHum(*u, q); u->hum = mark; } const int c = std::min(256, (int)q.hum->list.size()); double *to = stirs.data() + n * 256; answer(*w.dm, parts, *q.dm, q.hum->list, to); for (int y = 0; y < c; y++) to[y] = (float)(to[y] * how); stirred[n] = u->slot; many[n++] = c; }
     }
     bank->hush(own); for (int k = 0; k < n; k++) { put(stirs.data() + k * 256, many[k]); bank->stir(stirred[k], many[k]); } bank->hold(v->slot, h.hold);
-    const int c = pack(parts, 1, bank->box); bank->hit(v->slot, v->slot, c, id, 0, release, h.glide, w.main()); loud(i, level, true);
+    const int c = pack(parts, 1, bank->box); bank->hit(v->slot, v->slot, c, id, 0, release, h.glide, w.main() * tune); loud(i, level, true);
   } else {
     if (!w.steps) step = -1; Look k = look(w, step); if (o.on) k.level = level; if (v->plate != k.model) sendPlate(*v, w, step); loud(i, level, false); Crash h; strike(*k.cm, std::min(r, 1.), a, force, 1 + (uint64_t)(luck() * 2e9), at->cymbal, amps.data(), h, foot > 0);
     if (w.type == HAT && !(step >= 0 && pedal >= 0)) for (const Seen &q : now->rows) if (&q != &w && !q.drum && q.type == HAT && (now->pads != 1 || !q.steps == !w.steps)) if (Live *u = find(q.ch)) if (u->plate) bank->damp(u->slot, 45 * std::pow(1 - k.open, 3));      /* all the hi-hats are one pair of cymbals, so a closed stroke stops an open one. Under a pedal it is the pedal that does */
@@ -71,12 +73,13 @@ void Player::aim(int i, int k, double x, uint64_t move) { if (i < 0 || i >= MOST
 /* A key always lands on the very spot where the piece is set to be hit, which the host may have changed the moment before. How hard it is played: at 100, where most programs start, just as the force knob says. */
 void Player::note(int n, double velocity) {
   if (!now || velocity <= 0 || n < 0 || n > 127) return; const double hard = std::pow(velocity * 1.27, 1.3); if (now->pads == 1 && (now->lead[n].way || now->lead[n].row >= 0)) { pad(n, now->lead[n], hard); return; }
-  const auto all = [&](int m) { bool any = false; for (size_t i = 0; i < now->rows.size(); i++) if (now->rows[i].note == m) { any = true; play((int)i, n, now->rows[i].force * hard, -1, now->rows[i].steps ? pedal : -1); } return any; }; if (!all(n) && now->stand[n] >= 0) all(now->rows[now->stand[n]].note);
+  const auto owns = [](const Seen &w, int m) { return w.low >= 0 && w.high >= w.low ? m >= w.low && m <= w.high : w.note == m; };
+  const auto all = [&](int m) { bool any = false; for (size_t i = 0; i < now->rows.size(); i++) if (owns(now->rows[i], m)) { any = true; play((int)i, n, now->rows[i].force * hard, -1, now->rows[i].steps ? pedal : -1); } return any; }; if (!all(n) && now->stand[n] >= 0) all(now->rows[now->stand[n]].note);
 }
 /* One piece, by note n. r: where, or less than 0 for where it is set to be hit. */
 void Player::play(int i, int n, double force, double r, int step, int foot, bool tell) {
   const Seen &w = now->rows[i]; const Aim &q = aims[i]; const double a = q.move[1] > w.moves[1] ? spotAt(w.drum, TOWARDS, q.x[1]) : w.a; if (r < 0) r = spotOf(i, setAt(i)); const bool moved = r != w.r; if (moved && !w.mute) { if (w.drum) placeOn(r, there.drum); else placeOn(r, *w.cm, there.cymbal); }
-  const int id = hit(i, r, a, clamp(force, .02, 2), moved ? &there : nullptr, tell, step, foot); if (!id) return; if (downs == 64) { bank->release(down[0].id, false); std::memmove(down, down + 1, 63 * sizeof(Down)); downs--; } down[downs++] = { id, n, 0, false };
+  const double tune = w.low >= 0 && w.high >= w.low && n != w.note ? std::pow(2., (n - w.note) / 12.) : 1; const int id = hit(i, r, a, clamp(force, .02, 2), moved ? &there : nullptr, tell, step, foot, tune); if (!id) return; if (downs == 64) { bank->release(down[0].id, false); std::memmove(down, down + 1, 63 * sizeof(Down)); downs--; } down[downs++] = { id, n, 0, false };
 }
 
 /* ---------- An electronic drum kit ---------- */
@@ -109,7 +112,7 @@ void Player::follow() {
 }
 void Player::grab(int n, double x) {
   if (!now || now->pads != 1 || n < 0 || n > 127) return; const double how = 40 * clamp(x, 0, 1); const auto on = [&](const Seen &w) { if (w.drum) return; Live *v = find(w.ch); if (v && v->held != how) { v->held = how; hold(*v); } }; const Lead &to = now->lead[n];
-  if (to.way >= HATS) { for (const Seen &w : now->rows) if (w.steps) on(w); } else if (to.row >= 0) on(now->rows[to.row]); else for (const Seen &w : now->rows) if (w.note == n) on(w);
+  if (to.way >= HATS) { for (const Seen &w : now->rows) if (w.steps) on(w); } else if (to.row >= 0) on(now->rows[to.row]); else for (const Seen &w : now->rows) if (w.low >= 0 && w.high >= w.low ? n >= w.low && n <= w.high : w.note == n) on(w);
 }
 void Player::noteOff(int n) { for (int i = 0; i < downs; i++) if (down[i].note == n) down[i].off = true; }
 void Player::silence() { bank->silence(); downs = 0; for (int i = 0; i < lives; i++) live[i].held = live[i].firm = 0; }

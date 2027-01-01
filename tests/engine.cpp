@@ -57,6 +57,18 @@ int main() {
     Rig a; const int other = who(a, 56, .8) + who(a, 39, .8) + who(a, 60, .8), snare = a.row(SNARE, true); a.kit.rows[snare].note = 70; a.wear(); const int moved = who(a, 40, .8), there = who(a, 70, .8); a.kit.rows[snare].note = 38; a.kit.rows[snare].mute = true; a.wear(); const int hushed = who(a, 40, .8);
     check(other == -3 && moved < 0 && there == snare && hushed < 0, "but a cowbell stays silent, and so does a drum that was moved or muted", other, moved);
     Rig b; b.p.note(40, .8); b.peak(200); const double held = b.peak(100); b.p.noteOff(40); Rig c; c.p.note(38, .8); c.peak(200); const double same = c.peak(100); check(std::fabs(db(held) - db(same)) < 6, "and it sounds and lets go like the drum itself", db(held), db(same)); }
+  /* a body that answers a range of notes, transposed from its base */
+  { const auto told = [](Rig &a) { std::vector<Struck1> l; Struck1 s; while (a.p.told.take(s)) l.push_back(s); return l; };
+    const auto heard = [](Rig &a, int note) { a.p.note(note, .9); std::vector<float> s; for (int i = 0; i < 90; i++) { a.p.step(); s.insert(s.end(), a.p.left(), a.p.left() + 64); } return s; };
+    const auto tone = [](const std::vector<float> &s, double f) { double c = 0, q = 0; for (int i = 800; i < 4000; i++) { c += s[i] * std::cos(TAU * f * i / 48000); q += s[i] * std::sin(TAU * f * i / 48000); } return c * c + q * q; };
+    Rig a; const int t = a.row(TOM, true); const int base = a.kit.rows[t].note; a.kit.rows[t].low = base; a.kit.rows[t].high = base + 12; a.wear();
+    told(a); a.p.note(base, .8); const bool one = told(a).size() == 1; told(a); a.p.note(base + 7, .8); const bool seven = told(a).size() == 1; told(a); a.p.note(5, .8); const bool out = told(a).empty(); told(a); a.p.note(70, .8); const bool past = told(a).empty();
+    check(one && seven && out && past, "a ranged body plays every note in its range, and none outside", seven, out);
+    Rig b, c; for (Rig *q : { &b, &c }) { const int i = q->row(TOM, true); q->kit.rows[i].low = q->kit.rows[i].note; q->kit.rows[i].high = q->kit.rows[i].note + 12; q->wear(); }
+    const double main = b.kit.rows[b.row(TOM, true)].dm->mainF(); const auto low = heard(b, b.kit.rows[b.row(TOM, true)].note), high = heard(c, c.kit.rows[c.row(TOM, true)].note + 12);
+    const double a0 = tone(low, main), a1 = tone(low, 2 * main), b0 = tone(high, main), b1 = tone(high, 2 * main);
+    check(b0 < a0 * .5 && b1 / (b0 + 1e-18) > a1 / (a0 + 1e-18), "and a note an octave up sounds an octave higher", b0 / (a0 + 1e-18), (b1 / (b0 + 1e-18)) / (a1 / (a0 + 1e-18)));
+    Json j = a.kit.state(); Kit k; check(k.restore(j, false) && k.rows[t].low == base && k.rows[t].high == base + 12 && k.rows[t].note == base, "the range is kept with the kit", k.rows[t].low, k.rows[t].high); }
   /* two drums on one note: whatever else plays that note plays both */
   { Rig a; const int s = a.row(SNARE, true), t = a.row(TOM, true); a.kit.rows[t].note = 38; a.wear(); const auto who = [&](int n) { Struck1 q; while (a.p.told.take(q)) {} a.p.note(n, .8); int rows = 0; while (a.p.told.take(q)) rows |= 1 << q.row; return rows; }; const int own = who(38), rim = who(37), other = who(40); a.kit.rows[s].mute = true; a.wear(); const int left = who(40);
     check(own == (1 << s | 1 << t) && rim == own && other == own && left == 1 << t, "two drums on one note both answer to the notes that stand in for it", rim, left); }
