@@ -12,7 +12,7 @@ const num = (v, a, b, d) => typeof v === 'number' && isFinite(v) ? clamp(v, a, b
    and `from`, the settings it started with, which Reset and a double click go back to. S holds what the whole kit shares. */
 const stock = (kind, t) => kind === 'drum'
   ? { drum: t, size: M.DRUMS[t].d * 100, depth: M.DRUMS[t].depth * 100, tight: 1, muffle: 0, snares: M.DRUMS[t].snares, glide: 1, levels: ones(M.MODE_KEYS.length), force: .75, decay: 1, release: 6 }
-  : kind === 'object' ? { object: t, size: 180, ratio: 1.5, rotate: 1, metal: .25, muffle: 0, glide: 1, levels: ones(O.KEYS), force: .75, decay: 1, release: 6 }
+  : kind === 'object' ? { object: t, size: 180, ratio: 1.5, rotate: 1, metal: .25, muffle: 0, glide: 1, pitch2: 270, ratio2: 1.5, rotate2: 1, mix2: 0, comb: 0, feedback: .55, diffuse: 0, spread: .4, levels: ones(O.KEYS), force: .75, decay: 1, release: 6 }
   : { cymbal: t, size: C.CYMBALS[t].d * 100, thick: 1, bell: 1, open: 0, rivets: 0, tape: 0, bloom: 1, bands: ones(C.OCTAVES), force: .75, decay: 1, release: 20 };
 const FIELDS = { drum: Object.keys(stock('drum', 'tom')), cymbal: Object.keys(stock('cymbal', 'crash')), object: Object.keys(stock('object', 'body')) };
 const HOUSE = () => ({ space: .4, walls: .5, ceiling: .5, close: 1, over: 1, away: 1, overAt: [.6, .35], roomAt: [1.1, 3] });
